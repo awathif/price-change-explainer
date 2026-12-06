@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Price Change Explainer · Randicor Epic</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='site.css') }}">
+</head>
+<body>
+<header class="brand"><div class="wrap">RANDICOR EPIC <span>Procurement</span></div></header>
+<main class="wrap">
+  <h1>Price change explainer</h1>
+  <p class="intro">Compare SAP component costs with last year’s BOM and read what suppliers said about their prices.</p>
+  <form class="panel controls" method="get">
+    <label>Product<select name="product" required>
+      <option value="">Select a product</option>
+      {% for key, product in products.items() %}<option value="{{ key }}" {% if key == selected %}selected{% endif %}>{{ product.name }} · {{ key }}</option>{% endfor %}
+    </select></label>
+    <button>Compare costs</button>
+  </form>
+  {% if result %}
+    <h2>{{ result.name }}</h2>
+    <div class="metrics">
+      <article class="panel"><span>Last year’s BOM</span><strong>{{ 'MYR ' + result.old if result.old is not none else 'Unavailable' }}</strong></article>
+      <article class="panel"><span>SAP BOM · {{ imported }}</span><strong>MYR {{ result.sap }}</strong></article>
+      <article class="panel"><span>Year-over-year change</span><strong class="{{ 'up' if result.delta and result.delta|float > 0 else 'down' }}">{{ ('+ ' if result.delta|float > 0 else '') + result.delta + ' MYR' if result.delta is not none else 'Unavailable' }}</strong></article>
+    </div>
+    {% if result.blocked %}<p role="alert" class="panel caution">The SAP exports disagree on this product. Verify its component costs against a fresh export.</p>{% endif %}
+    {% if result.old is none %}<p class="panel caution">The prior-year BOM is unavailable for this product.</p>{% endif %}
+    <section class="panel">
+      <div class="section-title"><div><h2>Why it changed</h2><p>{{ mode }}. Supplier remarks describe their quotes. Changes in quantities or exchange rates can also affect the BOM.</p></div>
+      <form method="post"><input type="hidden" name="product" value="{{ selected }}"><button>Classify with AI</button></form></div>
+      {% if themes %}<ul>{% for theme, names in themes.items() %}<li><strong>{{ theme }}</strong> · {{ names|sort|join(', ') }}</li>{% endfor %}</ul>
+      {% else %}<p>No specific supplier reason has been verified for these changes.</p>{% endif %}
+    </section>
+    <section class="panel">
+      <h2>Component contributions</h2>
+      <p>Values are in MYR per finished product, ordered by absolute change.</p>
+      <div class="scroll" tabindex="0" role="region" aria-label="Component comparison"><table>
+        <thead><tr><th scope="col">Component</th><th scope="col">Prior BOM</th><th scope="col">SAP BOM</th><th scope="col">Change</th><th scope="col">Supplier evidence</th></tr></thead>
+        <tbody>{% for row in result.rows %}
+          <tr><th scope="row">{{ row.name }}<small>{{ row.item }}</small></th>
+          <td>{{ row.old if row.old is not none else '—' }}</td><td>{{ row.current }}</td>
+          <td class="{{ 'up' if row.delta|float > 0 else 'down' if row.delta|float < 0 else '' }}">{{ '+' if row.delta|float > 0 else '' }}{{ row.delta if row.delta is not none else '—' }}
+          {% if row.unitDelta %}<small>{{ row.unitDelta }} per component unit</small>{% endif %}
+          {% for flag in row.flags %}<small>{{ flag }}</small>{% endfor %}</td>
+          <td>
+            {% if row.reasons %}<details><summary>{{ row.reasons|length }} supplier records</summary>
+            {% for reason in row.reasons %}<div class="evidence">
+              <strong>{{ reason.supplier or 'Supplier unavailable' }}</strong><small>{{ reason.date or '' }} {{ '· ' + reason.movement if reason.movement else '' }}</small>
+              {% if reason.sapPrice %}<small>{{ reason.currency }} {{ reason.price or reason.sapPrice }} per {{ reason.per }}{% if reason.priorPrice %} · prior {{ reason.priorPrice }} per {{ reason.priorPer }}{% endif %}</small>{% endif %}
+              <span>{{ reason.flag or reason.theme or 'No reason recorded' }}</span>
+              {% if reason.reason %}<q>{{ reason.reason }}</q>{% endif %}
+              {% if reason.source %}<small>{{ reason.source.file }} · {{ reason.source.sheet }} · row {{ reason.source.row }}</small>{% endif %}
+              {% for origin in reason.candidates or [] %}<small>{{ origin.file }} · {{ origin.sheet }} · row {{ origin.row }}</small>{% endfor %}
+            </div>{% endfor %}</details>
+            {% elif row.delta|float != 0 %}No reason recorded{% else %}—{% endif %}
+          </td></tr>
+        {% endfor %}</tbody>
+      </table></div>
+    </section>
+    <section class="panel"><h2>Next-year quotes</h2><p>Supplier quotes shown as a preview.</p>
+      {% for row in result.rows if row.future %}
+      <details><summary>{{ row.name }} · {{ row.future|length }} records</summary>
+        {% for quote in row.future %}<div class="evidence">
+          {{ quote.supplierName }} · {{ quote.date }} · {{ quote.currency }} {{ quote.price or 'Price pending' }}{% if quote.per %} per {{ quote.per }}{% endif %}
+          {% if quote.reason %}<q>{{ quote.reason }}</q>{% endif %}
+          <small>{{ quote.source.file }} · {{ quote.source.sheet }} · row {{ quote.source.row }}</small>
+        </div>{% endfor %}
+      </details>
+      {% else %}<p>No next-year quotes found for this product.</p>{% endfor %}
+    </section>
+    {% if result.warnings %}<section class="panel"><details><summary>Import issues · {{ result.warnings|length }}</summary>
+      <ul>{% for issue in result.warnings %}<li>{{ issue.message }}{% if issue.source %} · {{ issue.source.file }} · row {{ issue.source.row }}{% endif %}</li>{% endfor %}</ul>
+    </details></section>{% endif %}
+  {% endif %}
+</main>
+</body></html>

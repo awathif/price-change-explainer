@@ -1,0 +1,32 @@
+* { box-sizing: border-box; }
+body { margin: 0; color: #142e2c; background: #edf3f1; font: 16px/1.55 system-ui, sans-serif; }
+.brand { padding: 1.1rem 0; background: #153a36; color: white; font-size: .88rem; font-weight: 750; letter-spacing: .09em; }
+.brand span { margin-left: 1rem; color: #c5dfd2; font-weight: 500; letter-spacing: initial; }
+.wrap { max-width: 76rem; padding-inline: 1.25rem; margin-inline: auto; }
+main { padding-block: 1.8rem 3rem; }
+h1 { font-size: clamp(2rem, 4vw, 3rem); line-height: 1.15; margin: .5rem 0; letter-spacing: -.04em; }
+h2 { margin: 0 0 .45rem; font-size: 1.35rem; }
+p { margin: 0 0 .8rem; color: #425a55; }
+.intro { margin-bottom: 1.35rem; }
+.panel { margin-bottom: 1rem; padding: 1.25rem; background: #fff; border: 1px solid #d1dfda; border-radius: .75rem; }
+.controls, .section-title { display: flex; gap: 1rem; align-items: end; flex-wrap: wrap; }
+.section-title { justify-content: space-between; align-items: start; }
+label { display: grid; gap: .3rem; font-weight: 650; }
+select, button { font: inherit; min-height: 2.75rem; padding: .45rem .8rem; border-radius: .4rem; max-width: 83vw; }
+select { border: 1px solid #6d837b; background: white; color: #142e2c; }
+button { border: 1px solid #185446; background: #185446; color: white; font-weight: 700; cursor: pointer; }
+button:hover { background: #103e34; }
+:focus-visible { outline: 3px solid #a55a04; outline-offset: 3px; }
+.metrics { display: grid; gap: .8rem; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); }
+.metrics strong { display: block; font-size: 1.45rem; }
+.up { color: #9d3225; font-weight: 750; }
+.down { color: #116047; font-weight: 750; }
+.caution { border-left: .3rem solid #a55a04; }
+.scroll { overflow: auto; }
+table { width: 100%; min-width: 48rem; border-collapse: collapse; }
+th, td { text-align: left; border-bottom: 1px solid #d1dfda; padding: .65rem; vertical-align: top; }
+thead { background: #e8f1ed; }
+small, q { display: block; color: #405650; overflow-wrap: anywhere; }
+summary { cursor: pointer; font-weight: 650; }
+details { margin-block: .25rem; }
+.evidence { border-left: 2px solid #b9d0c7; padding-left: .65rem; margin-top: .65rem; }
