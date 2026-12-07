@@ -81,8 +81,8 @@ First, I would agree on a required reason field and a small set of reason catego
 
 ## AI assistance
 
-Codex assisted with implementation, tests and documentation. 
+Codex and Copilot assisted with implementation, tests and documentation. 
 
 # License
 
-[MIT licence](LICENSE)
+[MIT license](LICENSE)
