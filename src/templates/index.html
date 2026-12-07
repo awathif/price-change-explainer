@@ -29,9 +29,14 @@
     {% if result.old is none %}<p class="panel caution">The prior-year BOM is unavailable for this product.</p>{% endif %}
     <section class="panel">
       <div class="section-title"><div><h2>Why it changed</h2><p>{{ mode }}. Supplier remarks describe their quotes. Changes in quantities or exchange rates can also affect the BOM.</p></div>
-      <form method="post"><input type="hidden" name="product" value="{{ selected }}"><button>Classify with AI</button></form></div>
+      <form method="post"><input type="hidden" name="product" value="{{ selected }}"><button>Generate AI summary</button></form></div>
       {% if themes %}<ul>{% for theme, names in themes.items() %}<li><strong>{{ theme }}</strong> · {{ names|sort|join(', ') }}</li>{% endfor %}</ul>
       {% else %}<p>No specific supplier reason has been verified for these changes.</p>{% endif %}
+      {% if summary_status %}<div class="summary" aria-live="polite">
+        <h3>AI summary</h3>
+        <p>{{ ai_summary }}</p>
+        <small>{{ summary_status }}</small>
+      </div>{% endif %}
     </section>
     <section class="panel">
       <h2>Component contributions</h2>

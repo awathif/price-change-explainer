@@ -8,7 +8,7 @@ import re
 from flask import Flask, abort, render_template, request
 from waitress import serve
 
-from ai import classify
+from ai import classify, summarize
 from analysis_engine import report
 from legacy import import_snapshot
 
@@ -45,19 +45,25 @@ def create_app(exports, company):
         result = report(data, selected) if selected else None
         mode = "Workbook evidence"
         themes = {}
+        ai_summary = None
+        summary_status = None
         if result:
             if request.method == "POST" and request.headers.get("Sec-Fetch-Site") == "cross-site":
                 abort(403)
             evidence = [reason for row in result["rows"] for reason in row["reasons"]]
-            mode = classify(evidence, os.environ.get("LLM_API_KEY") if request.method == "POST" else None,
-                            os.getenv("LLM_MODEL", "gpt-4o-mini"),
-                            Path(os.getenv("AI_LOG_PATH", ROOT / ".data" / "ai-runs.jsonl")))
+            classify(evidence, None, os.getenv("LLM_MODEL", "gpt-4o-mini"))
+            if request.method == "POST":
+                summary_status, ai_summary = summarize(
+                    result, os.environ.get("LLM_API_KEY"), os.getenv("LLM_MODEL", "gpt-4o-mini"),
+                    Path(os.getenv("AI_LOG_PATH", ROOT / "logs" / "ai-runs.jsonl")),
+                )
             for row in result["rows"]:
                 for entry in row["reasons"]:
                     if entry.get("theme") and entry["theme"] != "No reason recorded" and entry.get("movement") != "No confirmed change":
                         themes.setdefault(entry["theme"], set()).add(row["name"])
         return render_template("index.html", products=data["products"], selected=selected, result=result,
-                               mode=mode, themes=themes, imported=data["date"])
+                               mode=mode, themes=themes, imported=data["date"],
+                               ai_summary=ai_summary, summary_status=summary_status)
 
     return app
 

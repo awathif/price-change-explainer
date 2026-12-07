@@ -25,17 +25,34 @@ STATE = Path(os.environ.get("APPDATA", str(Path.home()))) / TITLE
 SETTINGS = STATE / "settings.json"
 AI_SIGNAL = STATE / "verify-ai-key"
 SAMPLE = (PROGRAM / "sample_data").resolve()
+DEFAULT_MODEL = "gpt-4o-mini"
+SETTING_NAMES = {
+    "LLM_API_KEY", "LLM_MODEL", "LEGACY_EXPORTS", "LEGACY_COMPANY", "PORT",
+    "ADMIN_NAME", "ADMIN_EMAIL", "ADMIN_PASSWORD",
+}
+REQUIRED_EXPORTS = (
+    "SAP_EXPORT_BOM.csv", "SAP_EXPORT_COSTED_BOM.csv", "SAP_EXPORT_PRICE_CONDITIONS.csv",
+    "SE16_LFA1.txt", "SE16_MARA.txt", "SE16_TCURR.txt",
+)
 if not PACKAGED:
     sys.path.insert(0, str(SOURCE_ROOT / "src" / ("importer" if EXTENDED else "")))
 
 from legacy import import_snapshot
 
 
-def load_settings():
-    try:
-        return json.loads(SETTINGS.read_text(encoding="utf8"))
-    except (ValueError, OSError):
-        return {}
+def load_settings(values=None, environment=None, settings_path=SETTINGS):
+    if values is None:
+        try:
+            values = json.loads(settings_path.read_text(encoding="utf8"))
+        except (ValueError, OSError):
+            values = {}
+    if not isinstance(values, dict):
+        values = {}
+    result = dict(values)
+    for name, value in (STARTUP_ENV if environment is None else environment).items():
+        if name in SETTING_NAMES:
+            result[name] = value
+    return result
 
 
 def save_settings(settings):
@@ -65,8 +82,31 @@ def validate_key(key, model):
             raise ValueError("Provider could not verify this key.")
 
 
-def effective_settings(saved):
-    return {name: STARTUP_ENV.get(name, value) for name, value in saved.items()}
+def validate_data_folders(exports, company):
+    if not exports:
+        raise ValueError("Choose the SAP export folder, or click Use sample data.")
+    if not company:
+        raise ValueError("Choose the company workbook folder, or click Use sample data.")
+
+    exports_path, company_path = Path(exports), Path(company)
+    if not exports_path.is_dir():
+        raise ValueError("The SAP export folder was not found. Choose a valid folder or use sample data.")
+    if not company_path.is_dir():
+        raise ValueError("The company workbook folder was not found. Choose a valid folder or use sample data.")
+
+    missing = [name for name in REQUIRED_EXPORTS if not (exports_path / name).is_file()]
+    if missing:
+        raise ValueError("The SAP export folder is missing required files: " + ", ".join(missing))
+
+    workbooks = [path for path in company_path.rglob("*.xlsx")
+                 if path.is_file() and not path.name.startswith("~$")]
+    if not workbooks:
+        raise ValueError("No Excel workbooks were found in the company folder.")
+    old_boms = sum(path.name.lower().startswith("oldbom_") for path in workbooks)
+    price_lists = sum(path.name.lower().startswith("pricelist_") for path in workbooks)
+    return (exports_path, company_path,
+            f"Found all {len(REQUIRED_EXPORTS)} required SAP export files; "
+            f"{old_boms} old BOM workbook(s) and {price_lists} price list(s).")
 
 
 class Launcher:
@@ -75,16 +115,18 @@ class Launcher:
         self.window.title(TITLE)
         self.window.minsize(520, 200)
         self.window.protocol("WM_DELETE_WINDOW", self.close)
-        self.saved = load_settings()
+        self.persisted = load_settings(environment={})
+        self.saved = load_settings(self.persisted)
+        self.has_saved_settings = bool(self.persisted)
         self.service = None
         self.process = None
         self.generation = 0
         self.dialog = None
         self.frame = ttk.Frame(window, padding=20)
         self.frame.pack(fill="both", expand=True)
-        self.status = tk.StringVar(value="Choose the legacy files and verify your AI key in Settings.")
+        self.status = tk.StringVar(value="Choose your data folders and verify your AI key in Settings.")
         self.view()
-        if self.saved:
+        if self.has_saved_settings:
             self.start()
         else:
             self.settings()
@@ -113,7 +155,7 @@ class Launcher:
             self.dialog.lift()
             return
         dialog = self.dialog = tk.Toplevel(self.window)
-        dialog.title("First-run setup" if not self.saved else "Settings")
+        dialog.title("First-run setup" if not self.has_saved_settings else "Settings")
         dialog.transient(self.window)
         dialog.grab_set()
         content = ttk.Frame(dialog, padding=18)
@@ -122,13 +164,13 @@ class Launcher:
         values = {}
         tested = [None]
 
-        def field(label, name, row, value="", secret=False, folder=False):
+        def field(parent, label, name, row, value="", secret=False, folder=False):
             variable = tk.StringVar(value=value)
             values[name] = variable
-            ttk.Label(content, text=label).grid(row=row, column=0, sticky="w", padx=(0, 8), pady=4)
-            ttk.Entry(content, textvariable=variable, show="•" if secret else "", width=36).grid(row=row, column=1, sticky="ew", pady=4)
+            ttk.Label(parent, text=label).grid(row=row, column=0, sticky="w", padx=(0, 8), pady=4)
+            ttk.Entry(parent, textvariable=variable, show="•" if secret else "", width=36).grid(row=row, column=1, sticky="ew", pady=4)
             if folder:
-                ttk.Button(content, text="Browse…", command=lambda: pick(variable)).grid(row=row, column=2, padx=(8, 0))
+                ttk.Button(parent, text="Browse…", command=lambda: pick(variable)).grid(row=row, column=2, padx=(8, 0))
             variable.trace_add("write", changed)
 
         def pick(variable):
@@ -150,15 +192,18 @@ class Launcher:
             return {name: value.get().strip() if name != "ADMIN_PASSWORD" else value.get() for name, value in values.items()}
 
         def check():
-            config = effective_settings(current())
+            config = load_settings(current())
             controls["test"].state(["disabled"])
-            notice.set("Reading the selected files and testing the API key…")
+            notice.set("Checking your folders and testing the AI key…")
 
             def run_checks():
                 try:
-                    if not config["LLM_API_KEY"] or not config["LLM_MODEL"]:
-                        raise ValueError("Enter your API key and model name.")
-                    snapshot = import_snapshot(config["LEGACY_EXPORTS"], config["LEGACY_COMPANY"])
+                    if not config.get("LLM_API_KEY"):
+                        raise ValueError("Enter your AI service key.")
+                    exports_path, company_path, folder_summary = validate_data_folders(
+                        config.get("LEGACY_EXPORTS", ""), config.get("LEGACY_COMPANY", "")
+                    )
+                    snapshot = import_snapshot(exports_path, company_path)
                     if "ADMIN_EMAIL" in config and (not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", config["ADMIN_EMAIL"])
                             or len(config["ADMIN_NAME"]) < 2 or len(config["ADMIN_PASSWORD"]) < 12
                             or len(config["ADMIN_PASSWORD"].encode()) > 72):
@@ -167,12 +212,16 @@ class Launcher:
                     self.window.after(0, completed, None, str(error))
                     return
                 try:
-                    validate_key(config["LLM_API_KEY"], config["LLM_MODEL"])
+                    validate_key(config["LLM_API_KEY"], config.get("LLM_MODEL") or DEFAULT_MODEL)
                 except (OSError, ValueError):
                     self.window.after(0, completed, None, "The provider could not verify this key. Check your key, model and connection.")
                     return
                 count = len(snapshot["products"])
-                self.window.after(0, completed, config, f"Key verified. Found {count} product BOMs and {len(snapshot['old'])} prior-year BOMs.")
+                self.window.after(
+                    0, completed, config,
+                    f"{folder_summary} Imported {count} product BOM(s) and "
+                    f"{len(snapshot['old'])} prior-year BOM(s). AI key verified.",
+                )
 
             threading.Thread(target=run_checks, daemon=True).start()
 
@@ -181,37 +230,47 @@ class Launcher:
                 return
             controls["test"].state(["!disabled"])
             notice.set(message)
-            if config is not None and config == effective_settings(current()):
+            if config is not None and config == load_settings(current()):
                 tested[0] = config
                 controls["save"].state(["!disabled"])
 
         def save():
-            config = current()
-            if effective_settings(config) != tested[0]:
+            config = load_settings(current())
+            if config != tested[0]:
                 return
-            proposed = {name: value for name, value in config.items() if not name.startswith("ADMIN_")}
+            proposed = {name: value for name, value in config.items()
+                        if not name.startswith("ADMIN_") and not (name == "LLM_MODEL" and not value)}
             try:
                 if EXTENDED and "ADMIN_EMAIL" in config:
-                    self.initialize_extended(effective_settings(config))
+                    self.initialize_extended(load_settings(config))
                 save_settings(proposed)
             except (OSError, ValueError, subprocess.SubprocessError):
                 notice.set("The settings could not be saved. Check the administrator details and data folder.")
                 return
             self.saved = proposed
+            self.persisted = proposed
+            self.has_saved_settings = True
             dialog.destroy()
             self.start(reimport=True)
 
         notice = tk.StringVar()
         controls = {}
-        field("AI service key", "LLM_API_KEY", 0, self.saved.get("LLM_API_KEY", ""), secret=True)
+        field(content, "AI service key (required)", "LLM_API_KEY", 0,
+              self.saved.get("LLM_API_KEY", ""), secret=True)
         ttk.Button(content, text="Get an API key", command=lambda: webbrowser.open("https://platform.openai.com/api-keys")).grid(row=0, column=2, padx=8)
-        field("Model (advanced)", "LLM_MODEL", 1, self.saved.get("LLM_MODEL", "gpt-4o-mini"))
-        field("SAP export folder", "LEGACY_EXPORTS", 2, self.saved.get("LEGACY_EXPORTS", ""), folder=True)
-        field("Company workbook folder", "LEGACY_COMPANY", 3, self.saved.get("LEGACY_COMPANY", ""), folder=True)
-        if EXTENDED and not self.saved:
-            field("Administrator name", "ADMIN_NAME", 4)
-            field("Administrator email", "ADMIN_EMAIL", 5)
-            field("Administrator password", "ADMIN_PASSWORD", 6, secret=True)
+        field(content, "SAP export folder (required)", "LEGACY_EXPORTS", 1,
+              self.saved.get("LEGACY_EXPORTS", ""), folder=True)
+        field(content, "Company workbook folder (required)", "LEGACY_COMPANY", 2,
+              self.saved.get("LEGACY_COMPANY", ""), folder=True)
+        if EXTENDED and not self.has_saved_settings:
+            field(content, "Administrator name", "ADMIN_NAME", 3)
+            field(content, "Administrator email", "ADMIN_EMAIL", 4)
+            field(content, "Administrator password", "ADMIN_PASSWORD", 5, secret=True)
+        advanced = ttk.LabelFrame(content, text="Advanced (optional)", padding=8)
+        advanced.grid(row=6, column=0, columnspan=3, sticky="ew", pady=(8, 2))
+        advanced.columnconfigure(1, weight=1)
+        field(advanced, "Model (blank uses gpt-4o-mini)", "LLM_MODEL", 0,
+              self.persisted.get("LLM_MODEL", ""))
         ttk.Button(content, text="Use sample data", command=sample).grid(row=7, column=0, sticky="w", pady=8)
         controls["test"] = ttk.Button(content, text="Test key", command=check)
         controls["test"].grid(row=7, column=1, sticky="w")
@@ -238,7 +297,7 @@ class Launcher:
         port = free_port()
         url = f"http://127.0.0.1:{port}"
         self.status.set("Starting the local portal…")
-        config = effective_settings(self.saved)
+        config = load_settings(self.saved)
 
         def ready():
             if generation == self.generation:
@@ -276,7 +335,7 @@ class Launcher:
 
                 os.environ.update(config)
                 os.environ["AI_SETTINGS_SIGNAL"] = str(AI_SIGNAL)
-                os.environ["AI_LOG_PATH"] = str(STATE / "ai-runs.jsonl")
+                os.environ["AI_LOG_PATH"] = str(STATE / "logs" / "ai-runs.jsonl")
                 os.environ["AI_PROMPT_PATH"] = str(PROGRAM / "prompts" / "reason-themes-v1.txt")
                 app = create_app(config["LEGACY_EXPORTS"], config["LEGACY_COMPANY"])
                 server = create_server(app, host="127.0.0.1", port=port)

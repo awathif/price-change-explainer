@@ -30,3 +30,6 @@ small, q { display: block; color: #405650; overflow-wrap: anywhere; }
 summary { cursor: pointer; font-weight: 650; }
 details { margin-block: .25rem; }
 .evidence { border-left: 2px solid #b9d0c7; padding-left: .65rem; margin-top: .65rem; }
+.summary { margin-top: 1rem; padding: 1rem; background: #edf3f1; border-left: .25rem solid #185446; border-radius: .35rem; }
+.summary h3 { margin: 0 0 .4rem; font-size: 1.05rem; }
+.summary p { margin-bottom: .35rem; }
