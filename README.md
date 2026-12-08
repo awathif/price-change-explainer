@@ -8,6 +8,20 @@ Procurement staff at Randicor Epic Sdn Bhd can compare this year’s SAP bill of
 
 This is Scenario 1: the company does not change how it works. Suppliers keep emailing prices and the item manager keeps the Excel price lists, and this tool finds the reasons behind a price change. If your company is ready to adopt a new supplier price submission system, go to [Price change explainer extended](https://github.com/awathif/price-change-explainer-extended) (Scenario 2).
 
+## Problem
+
+Randicor Epic Sdn Bhd builds finished products from 15 to 20 purchased items each. A few items come from one fixed supplier. Most come from several suppliers, both local (quoting in MYR) and overseas (quoting in different currencies).
+
+Suppliers email their new price lists near the end of the year for the next year, and sometimes mid-year when something big happens. The item manager keeps one master price list in Excel for each item, with every supplier's price history, and jots down the reason each supplier gives for a price going up or down.
+
+When a product's price increases, distributors and customers ask why. Whenever a supplier updates a price, the item manager has to update the item's latest price in the master price list, with the reason the supplier gave. Last year's BOM cost survives only in the Old Product Bom sheets. Today, to answer the question, procurement has to:
+
+    1. download a copy of the new BOM from SAP
+    2. compare it with last year's BOM in the Old Product Bom folder
+    3. find which items changed price, up or down
+    4. open the price list of each of those items and read this year's (2026) supplier remarks to justify the new price
+It is slow.
+
 ## What it does
 
 - Reads the legacy SAP exports, the prior-year **Old Product Bom** workbooks, and the suppliers’ Excel price lists.
@@ -63,13 +77,19 @@ The fictional sample contains **Rice Cooker 1.8L (200001)**, **Electric Kettle 1
 Time saved: 18 minutes (72 %)
 
 ## Cost estimate
-Model, tokens per question, price with source and date, cost per question and per month.
+
+The current log records five validated `gpt-6-luna` procurement-summary calls averaging **4,336.8 input tokens** and **154.4 output tokens** per call. See the [measured usage and cost calculation plan](submission/cost_estimate.md).
 
 ## Evaluation
-Test questions, reasons found, reasons made up, models compared, errors explained.
+
+Automated software tests pass, but a human-reviewed paired evaluation of `gpt-6-luna` and `gpt-5.6-luna` has not been run. The current log does not identify product questions or reviewed answers. See the [five-case paired evaluation plan and current results status](submission/evaluation.md).
 
 ## Security
-How keys, supplier access or file handling, and prompt injection are handled.
+
+- **API key:** The launcher masks the key while you type and saves settings, including the key, in `%APPDATA%\Price Change Explainer\settings.json`. The file is stored locally but is not encrypted; protect access to your Windows account and do not commit `.env` or settings files. The key is sent to OpenAI over HTTPS for key testing and AI requests.
+- **Data handling:** The app reads only the SAP exports and company workbooks you select; it does not connect to the legacy database or write to those source files. When you request an AI summary, the product totals, component changes, and eligible supplier remarks are sent to OpenAI. Email addresses and phone numbers in remarks are redacted, but supplier names and source references may still be included. AI-call logs record metadata and token usage, not the key or supplier remarks.
+- **Prompt injection and unsupported claims:** Supplier remarks are treated as untrusted text. The application filters some suspicious remarks, instructs the model not to follow remark instructions, and accepts only evidence IDs provided to the model. It validates those IDs, then builds the displayed summary from the imported figures and source records rather than model-written explanations. These checks reduce risk but cannot guarantee that external AI services or all input data are safe.
+- **Local access:** The web app listens on `127.0.0.1` and is intended for local use. Scenario 1 does not provide user authentication, so anyone with access to the computer may be able to access local files or settings.
 
 ## Assumptions and limits
 

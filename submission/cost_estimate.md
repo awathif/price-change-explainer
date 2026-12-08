@@ -1,25 +1,34 @@
-# AI cost estimate worksheet
+# AI cost estimate
 
-Use measured live calls from your evaluation. Record each pricing date, model, and expected monthly volume. Keep raw logs and worksheets under `.data/`. This report is ready to fill after the live runs.
+## What the call log shows
 
-## Collect the usage
+The committed [AI call log](../logs/ai-runs.jsonl) contains five `procurement-summary-v1` calls using `gpt-6-luna`, all with `status: validated`. These are measured API token usages, not five independently identified test questions: the log has no case IDs or product names. The five entries were recorded on 2026-12-07 UTC.
 
-1. From the repository root run `python submission/evidence.py init .data/evidence`. This creates four CSV worksheets. It preserves existing worksheets.
-2. For each model, run the same test questions one at a time. Check the mode after clicking **Generate AI summary**. For source runs, set a private `AI_LOG_PATH` in `.env`, such as `.data/ai-runs.jsonl`.
-3. Copy the raw AI log into `.data/evidence/` using a distinct name for each model or session. Use a text editor with line numbering to identify physical lines. In `calls.csv`, add one row per question and model. Use `case,model,log,start,end`, with log paths relative to the worksheet folder. The start and end are one-based and inclusive. Include all attempts for the question in its range. If the app made no provider call, leave the last three fields empty.
-4. Fill in `rates.csv` with the dated prices in **USD per million input/output tokens** and a whole-number monthly volume. Use the same volume for both models when comparing them. Explain how many procurement users or questions per week the volume represents. [OpenAI pricing](https://platform.openai.com/pricing/)
+| Model | Prompt | Calls | Total input tokens | Mean input tokens/call | Total output tokens | Mean output tokens/call |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| `gpt-6-luna` | `procurement-summary-v1` | 5 | 21,684 | 4,336.8 | 772 | 154.4 |
 
-```powershell
-python submission/evidence.py cost .data/evidence --sanitized-log logs/evaluation-usage.jsonl
-```
+The averages above are arithmetic means from the five logged summary calls only. The log also contains five earlier `reason-themes-v1` classification calls; those are not included in the summary averages because they are a different prompt/workflow. All ten log entries name `gpt-6-luna`.
 
-The command prints measured input and output tokens per question, known cost per question and estimated monthly cost. It places only allowlisted call metadata in the optional output log. Inspect that log before publishing. The cost calculation uses `(input × input rate + output × output rate) / 1,000,000`. Requests that lack usage are marked partial and excluded from the average. A recorded no-call fallback counts as zero. Explain these cases and compare observed charges with the provider dashboard for the same test window, allowing for retries or other traffic. Explain differences above about 20%.
+## Monetary estimate
 
-## Record the result
+The following estimate uses the supplied rates, interpreted as USD per million tokens. 
 
-| Model | Run date | Questions | Pricing date | Mean USD/question | Questions/month | Estimated USD/month |
-| --- | --- | ---: | --- | ---: | ---: | ---: |
-| Model A | Pending live measurement | | | | | |
-| Model B | Pending live measurement | | | | | |
+| Model | Measured mean input/output tokens | Input rate (USD/M tokens) | Output rate (USD/M tokens) | Rate source/date | Mean USD/call | Calls/month | Estimated USD/month |
+| --- | --- | ---: | ---: | --- | ---: | ---: | ---: |
+| `gpt-6-luna` | 4,336.8 / 154.4 | 0.10 | 0.50 | User-provided / 2026-12-08 | 0.00051088 | Pending | Pending |
 
-Keep `logs/evaluation-usage.jsonl` and a token-per-question excerpt or table in the submission. Describe any usage gaps and use your actual measurements in the README. The Windows launcher’s key-verification probe is separate from a procurement answer.
+At these rates, the five logged summary calls cost an estimated **USD 0.00255440 total** (USD 0.00051088 per call on average). This estimate excludes the five `reason-themes-v1` classification calls.
+
+## Reproducible measurement
+
+1. Record each summary call in `calls.csv` with the raw-log filename and one-based inclusive line range. Use distinct `case` values after defining the question set; the existing log cannot identify which product/question produced each call.
+2. Record the input/output rates and expected monthly call count in `rates.csv`.
+3. From the repository root, initialize the worksheet if needed and run:
+
+   ```powershell
+   python submission/evidence.py init .data/evidence
+   python submission/evidence.py cost .data/evidence --sanitized-log logs/evaluation-usage.jsonl
+   ```
+
+The cost command prints per-case measured tokens and, once the monthly volume is entered, the monthly estimate. Keep private raw worksheets outside Git; review any sanitized log before submission.

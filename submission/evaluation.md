@@ -1,42 +1,48 @@
-# Two-model evaluation worksheet
+# Two-model evaluation plan and current evidence
 
-Compare two model configurations using the same case IDs, exports and expected answers. The grader should be able to trace the expected facts to the source files and reproduce the comparison. The results below require your live runs and review.
+- `logs/ai-runs.jsonl` contains five `procurement-summary-v1` calls for `gpt-6-luna`, all marked `validated`. These entries confirm that the response passed the application's evidence-ID validation; they do not contain case IDs, selected evidence IDs, rendered summaries, or human correctness reviews.
+- There are no recorded `gpt-5.6-luna` calls, so no comparative model-performance result can be claimed.
+- The source test suite has ten automated tests: six in `tests/test_analysis.py` and four in `tests/test_launcher.py`. The tests cover the bundled sample's cost reconciliation/citations, missing or injection-like remarks, grounded summary evidence selection and fallback UI, settings precedence, and setup-folder validation. These are software tests with a mocked provider, not a procurement question benchmark and not a live two-model comparison.
 
-## Prepare the expected answers
+Because the application uses the model to select one or two eligible source-evidence IDs and assembles the displayed summary itself from imported values and remarks, the model comparison should score evidence selection separately from deterministic rendering. A passing API response alone is not proof that the selected evidence is the best evidence for the question.
 
-From the repository root run:
+## Paired test plan
+
+### Prepare a reviewed answer key
+
+Use the course exports and workbooks. Choose at least five real product questions before running either model; mark at least one product that was not used for implementation or prompt calibration as `holdout=yes`. Record the export/costing date. Do not use any evaluation holdout to tune prompts before scoring it.
+
+From the repository root, create the worksheet templates:
 
 ```powershell
 python submission/evidence.py init .data/evidence
 ```
 
-In `gold.csv`, fill one row per case using the product, question, holdout flag, expected reason IDs and source notes. Use **five or more actual questions**. Choose at least one product you have never used during implementation or calibration, with a prior BOM and enough evidence to review. Mark it `holdout=yes`. Write expected results before calling either model. Keep the sample as a smoke-test case or an explicitly identified calibration example.
+For each case, fill `gold.csv` with a concise question and the expected reason IDs. In `source_notes`, record supplier, effective date, the expected signed component contribution, exact source file/sheet/row, and any uncertainty. Verify the SAP/current and previous BOM totals and the source remark manually before any model run.
 
-| Suggested case | What to verify manually before running the app |
-| --- | --- |
-| Clear rise | Check the SAP subtotal, prior subtotal, one increase and its source. |
-| Decrease or offset | Find a negative component contribution even if the finished product rose. |
-| Several suppliers | Verify each supplier’s remark against its own matching price condition. |
-| Blank, vague or conflicting evidence | Verify that the affected reason is missing or disputed. Record an empty expected ID set if there is no eligible explanation at all. |
-| Unseen product | Reconcile totals and pick traceable facts from the real exports and workbooks. |
+| Case | Example question/focus | Expected manual checks |
+| --- | --- | --- |
+| Clear rise | Why did the selected product's BOM cost increase? | Reconcile both totals; verify an increasing component and its source remark. |
+| Decrease/offset | Which component reduced cost despite the overall product movement? | Confirm a negative signed contribution and its source. |
+| Multiple suppliers | Which suppliers' 2026 remarks match this component's active quotes? | Check each supplier, date and price condition independently. |
+| Missing/vague/conflicting evidence | What can we verify for this component? | Record missing/disputed evidence as such; do not make a reason up. |
+| Holdout product | Same question on a product not used in development. | Independently reconcile the BOM and sources; mark `holdout=yes`. |
 
-Use short identifiers such as `C01-R1` for distinct reasons. Put the exact supplier and date, quote and file/sheet/row or submission ID in `source_notes`. Separate reason IDs with `|` in `expected_ids`. Record the signed amount and expected source for each case. The AI selects at most two remarks for the summary, so choose up to two target facts if scoring the summary alone. You can also check coverage of the full supplier evidence table separately.
+Assign IDs such as `C01-R1` only to verified source reasons. The summary can include at most two selected remarks, so define up to two target reason IDs per case if scoring summary selection. Do not count unsubstantiated causal claims as supported.
 
-## Run and review
+### Run both models with identical conditions
 
-1. Run all cases using one configured model. Record the actual model and restart the app after changing it. Run the same cases with a second available Chat Completions model. Avoid changing the exports, prompts or eligible evidence between the two runs.
-2. Enter one `observations.csv` row per case and model. In `shown_ids`, enter the expected IDs actually supported in the answer. Assign a new ID such as `C01-U1` for any unsupported claim and explain it in `notes`. Verify citations and totals independently. Use `pass`, `fail` or `na` for each check. Record `ai` or `fallback` from the portal status so you can report which responses used the provider.
-3. Score the worksheet. The script compares your reviewed IDs and counts reasons found, missed and unsupported along with citation failures, total failures and fallback cases. It does not judge free-text claims automatically.
+1. Set `LLM_MODEL=gpt-6-luna`, restart the app, and run every case once. Save a separate copy of the raw call log.
+2. Set `LLM_MODEL=gpt-5.6-luna`, restart, and repeat the same cases against the same exports, prompts, and expected answer key. Confirm the portal reports an AI response rather than a fallback. If the provider rejects either model, record the fallback/error; do not substitute a different model under the requested name.
+3. Log one `observations.csv` row for each case/model pair. In `shown_ids`, enter the expected reason IDs actually selected and any unsupported selection using a new `U` ID; explain each `U` ID in `notes`. Mark source and total checks `pass`, `fail`, or `na`, and record mode as `ai` or `fallback`.
+4. Verify the source citation and amounts independently. The worksheet scorer does not automatically understand prose or determine whether a supplier's stated reason caused a cost movement.
+
+Score the completed worksheet:
 
 ```powershell
 python submission/evidence.py evaluate .data/evidence
 ```
 
-## Record the result
+The script requires at least five cases, a holdout, and a complete set of observations for both models. It reports reasons found/missed/unsupported, citation and total failures, and fallbacks. For this application, also report evidence-selection precision/recall per case and have a reviewer read each rendered summary for unsupported causal wording.
 
-| Model | Cases | Reasons found | Reasons missed | Unsupported reasons | Citation failures | Total failures | Fallbacks |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Model A | Pending live measurement | | | | | | |
-| Model B | Pending live measurement | | | | | | |
-
-Publish the questions and verified expectations, with a short explanation of every miss or unsupported claim. Discuss ambiguous supplier matches and cases where a verified source is too vague. Identify the holdouts, record the export date, and distinguish model responses from the source-based fallback. Keep private workbook extracts, unpublished customer or supplier details, and keys outside Git. [Cost and log worksheet](cost_estimate.md)
+See [the cost estimate and token measurements](cost_estimate.md).
